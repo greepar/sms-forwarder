@@ -1,0 +1,33 @@
+name: Test and build Linux ARM64
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Zig 0.17.0
+        run: |
+          curl -fsSL --retry 3 https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz -o zig.tar.xz
+          echo '1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026  zig.tar.xz' | sha256sum -c -
+          tar -xf zig.tar.xz
+          echo "$PWD/zig-x86_64-linux-0.17.0" >> "$GITHUB_PATH"
+      - name: Run tests
+        run: zig test main.zig -lc
+      - name: Build and package
+        run: |
+          zig build-exe main.zig -lc -target aarch64-linux-gnu -O ReleaseSmall -femit-bin=sms-forwarder
+          tar -czf sms-forwarder-linux-arm64.tar.gz sms-forwarder README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sms-forwarder-linux-arm64
+          path: sms-forwarder-linux-arm64.tar.gz
+          if-no-files-found: error
