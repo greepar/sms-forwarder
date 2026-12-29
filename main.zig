@@ -197,12 +197,59 @@ fn secret(a: A, in: *std.Io.Reader, label: S, default: S) !S {
     }
     return ask(a, in, label, default);
 }
+fn readTemplate(a: A, in: *std.Io.Reader, default: S) !S {
+    var buf: std.ArrayList(u8) = .empty;
+    var depth: usize = 0;
+    var quoted = false;
+    while (true) {
+        const raw = (try in.takeDelimiter('\n')) orelse return error.EndOfStream;
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (buf.items.len == 0 and trim(line).len == 0) return default;
+        if (buf.items.len + line.len > 65535) return error.TemplateTooLong;
+        var escaped = false;
+        for (line) |ch| {
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (quoted and ch == '\\') {
+                escaped = true;
+                continue;
+            }
+            if (ch == '"') quoted = !quoted;
+            if (!quoted) switch (ch) {
+                '{', '[' => depth += 1,
+                '}', ']' => depth -|= 1,
+                else => {},
+            };
+        }
+        try buf.appendSlice(a, line);
+        if (depth == 0 and !quoted) return trim(buf.items);
+        if (escaped) return error.InvalidTemplate;
+        try buf.appendSlice(a, if (quoted) "\\n" else " ");
+    }
+}
+
+test "multiline template preserves string breaks and next prompt" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var in = std.Io.Reader.fixed("{\r\n\n  \"text\": \"}\\\"\n[msg]\\nend\"\n}\ny\n");
+    const body = try readTemplate(a, &in, "");
+    const c = Config.parse(try a.print("WEBHOOK_BODY=\"{s}\"\n", .{body}));
+    const payload = try hook.render(a, c.WEBHOOK_BODY, "123", "a\nb");
+    const obj = try std.json.parseFromSliceLeaky(struct { text: S }, a, payload, .{});
+    try std.testing.expectEqualStrings("}\"\na\nb\nend", obj.text);
+    try std.testing.expectEqualStrings("y", (try in.takeDelimiter('\n')).?);
+}
+
 fn pushConfig(a: A, in: *std.Io.Reader, c: *Config) !void {
     print("回车保留当前值，输入 - 清空。JSON 示例\n{s}\n", .{hook.sample});
     c.WEBHOOK_URL = try ask(a, in, "完整 Webhook URL: ", c.WEBHOOK_URL);
     c.TOKEN = try secret(a, in, "Bearer Token（可选）: ", c.TOKEN);
     print("当前模板 {s}\n", .{c.WEBHOOK_BODY});
-    c.WEBHOOK_BODY = try ask(a, in, "JSON 模板（[msg] 正文，[number] 发件人）: ", c.WEBHOOK_BODY);
+    print("JSON 模板（可粘贴多行，闭合后按回车，[msg] 正文，[number] 发件人）: ", .{});
+    c.WEBHOOK_BODY = try readTemplate(a, in, c.WEBHOOK_BODY);
     try hook.validate(a, c.WEBHOOK_URL, c.TOKEN, c.WEBHOOK_BODY);
     try c.save(a);
 }

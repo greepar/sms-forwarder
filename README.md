@@ -25,7 +25,7 @@ sudo ./sms-forwarder
 
 ## 推送配置
 
-选项 3 依次输入完整 URL、可选 Bearer Token（仅令牌值）、单行 JSON。回车沿用当前值，输入 `-` 清空令牌。将 YOUR_INSTANCE 和 YOUR_TARGET 换成自己的实例名和目标 ID：
+选项 3 依次输入完整 URL、可选 Bearer Token（仅令牌值）、JSON 模板。可直接粘贴多行 JSON，最后一个括号闭合后按回车提交。字符串内的实际换行会自动转为 `\n`，配置文件仍按单行保存。回车沿用当前值，输入 `-` 清空令牌。将 YOUR_INSTANCE 和 YOUR_TARGET 换成自己的实例名和目标 ID：
 
 ```json
 {"instance":"YOUR_INSTANCE","type":"direct","target":"YOUR_TARGET","text":"[msg]"}
